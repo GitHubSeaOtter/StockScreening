@@ -97,7 +97,7 @@ def exclusion_codes(html):
         raise ValueError("Current supervision list not recognized")
     result = set()
     try:
-        tables = pd.read_html(io.StringIO(html))
+        tables = pd.read_html(io.StringIO(html),flavor='lxml')
     except ValueError:
         if "該当する情報はありません" in soup.get_text():
             return []
