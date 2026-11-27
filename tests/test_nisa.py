@@ -50,3 +50,27 @@ class NisaTest(unittest.TestCase):
             with patch.object(nisa,"growth_jpx",side_effect=RuntimeError("offline")),patch.object(nisa,"growth_imaj",side_effect=RuntimeError("offline")),patch.object(nisa,"exclusions",side_effect=RuntimeError("offline")),patch.object(nisa,"tsumitate_names",side_effect=RuntimeError("offline")):
                 records,status=nisa.load_registry()
             self.assertIsNone(records["tsumitate"]);self.assertEqual(status["sources"][-1]["status"],"unavailable")
+
+    def test_utf8_page_without_charset(self):
+        response=nisa.requests.Response()
+        response.status_code=200
+        response._content="<html>現在の指定状況 ＮＩＳＡ</html>".encode("utf-8")
+        response.encoding="ISO-8859-1"
+        with patch.object(nisa.requests,"get",return_value=response):
+            self.assertIn("現在の指定状況",nisa.get(nisa.JPX).text)
+
+    def test_growth_fund_link_does_not_select_unlisted_funds(self):
+        html='<a href="xlsx-cms/unlisted_fund_for_investor.xlsx">非上場</a><a href="xlsx-cms/listed_fund_for_investor.xlsx">上場</a>'
+        page=type("Page",(),{"text":html})()
+        book=type("Book",(),{"content":b"workbook"})()
+        with patch.object(nisa,"get",side_effect=[page,book]),patch.object(nisa,"workbook_records",return_value={"1305":None}):
+            _,url=nisa.growth_imaj()
+        self.assertTrue(url.endswith("/listed_fund_for_investor.xlsx"))
+
+    def test_growth_jpx_fullwidth_nisa_link(self):
+        html='<a href="list.xlsx">ＮＩＳＡの成長投資枠の対象銘柄</a>'
+        page=type("Page",(),{"text":html})()
+        book=type("Book",(),{"content":b"workbook"})()
+        with patch.object(nisa,"get",side_effect=[page,book]),patch.object(nisa,"workbook_records",return_value={"1540":None}):
+            _,url=nisa.growth_jpx()
+        self.assertTrue(url.endswith("/list.xlsx"))

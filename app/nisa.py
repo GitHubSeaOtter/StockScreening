@@ -35,6 +35,9 @@ def code(value):
 def get(url):
     r = requests.get(url, timeout=45, headers={"User-Agent":"Mozilla/5.0 StockScreening/2.0"})
     r.raise_for_status()
+    # These public Japanese pages are UTF-8; Requests otherwise defaults to Latin-1
+    # when Content-Type omits a charset, corrupting headings and full-width NISA.
+    r.encoding = 'utf-8'
     return r
 
 def workbook_records(content):
@@ -88,7 +91,7 @@ def growth_jpx():
     return workbook_records(get(url).content), url
 
 def growth_imaj():
-    url = linked_workbook(IMAJ, lambda a: ".xlsx" in a["href"].lower() and "listed_fund" in a["href"].lower())
+    url = linked_workbook(IMAJ, lambda a: ".xlsx" in a["href"].lower() and a["href"].split("?")[0].rstrip("/").split("/")[-1].lower() == "listed_fund_for_investor.xlsx")
     return workbook_records(get(url).content), url
 
 def exclusion_codes(html):
@@ -148,6 +151,7 @@ def load_registry():
             item = {"records":records,"url":url,"checked_at":now.isoformat(timespec="seconds")}
             cached[label] = item
             state = "fresh"
+            log.info("NISA %s: fresh (%d records) %s",label,len(records),url)
         except Exception as error:
             item = cached.get(label)
             try:
