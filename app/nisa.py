@@ -65,7 +65,7 @@ def workbook_records(content):
                         elif isinstance(value,(int,float)) and 30000<=value<=80000:
                             start = (dt.datetime(1899,12,30)+dt.timedelta(days=value)).date()
                         else:
-                            m = re.search(r"(20\d{2})[年/\-.](\d{1,2})[月/\-.](\d{1,2})", str(value))
+                            m = re.search(r"(20\d{2})[年/\-.](\d{1,2})[月/\-.](\d{1,2})", str(value)) or re.fullmatch(r"(20\d{2})(\d{2})(\d{2})(?:\.0)?", str(value))
                             if m:
                                 start = dt.date(*map(int,m.groups()))
                             else:

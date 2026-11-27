@@ -32,11 +32,11 @@ class NisaTest(unittest.TestCase):
         self.assertIsNone(nisa.classify(self.row("1343","trust"),registry)["nisa_growth"])
         self.assertTrue(nisa.classify(self.row("1305","etf"),registry)["nisa_growth"])
     def test_workbook_headers_dates_and_alphanumeric_codes(self):
-        rows=[["銘柄コード","成長投資枠取扱可能日"]]+[[1305+i,dt.datetime(2024,1,1)] for i in range(12)]+[["123A",dt.datetime(2030,1,1)]]
+        rows=[["銘柄コード","成長投資枠取扱可能日"]]+[[1305+i,dt.datetime(2024,1,1)] for i in range(12)]+[["123A",dt.datetime(2030,1,1)],["13050",20240104]]
         output=io.BytesIO()
         with pd.ExcelWriter(output,engine="openpyxl") as writer:pd.DataFrame(rows).to_excel(writer,index=False,header=False)
         records=nisa.workbook_records(output.getvalue())
-        self.assertEqual(records["1305"],"2024-01-01");self.assertEqual(records["123A"],"2030-01-01")
+        self.assertEqual(records["1305"],"2024-01-04");self.assertEqual(records["123A"],"2030-01-01")
         self.assertEqual(nisa.code(13050),"1305")
     def test_current_exclusions_and_empty_page(self):
         html="<h2>現在の指定状況</h2><table><tr><th>コード</th><th>銘柄名</th></tr><tr><td>123A</td><td>テスト</td></tr></table>"
