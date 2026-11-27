@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import requests
 import yfinance as yf
+import exchange_calendars as xcals
 
 logger = logging.getLogger(__name__)
 NEW_YORK = ZoneInfo("America/New_York")
@@ -83,20 +84,29 @@ def fetch_constituents() -> pd.DataFrame:
     return pd.DataFrame(members.values())
 
 
+def session_close_local(day: dt.date) -> dt.datetime:
+    return xcals.get_calendar("XNYS").session_close(pd.Timestamp(day)).to_pydatetime().astimezone(NEW_YORK)
+
+
 def us_base_date(now: dt.datetime | None = None) -> dt.date:
-    """米東部 16 時以後は当日、それ以前は直前の平日。休場日は実株価で判定。"""
-    now = (now or dt.datetime.now(NEW_YORK)).astimezone(NEW_YORK)
-    day = now.date()
-    if now.time() < dt.time(16):
-        day -= dt.timedelta(days=1)
-    while day.weekday() >= 5:
-        day -= dt.timedelta(days=1)
-    return day
+    """Most recent completed NYSE session, including holidays and early closes."""
+    now = now or dt.datetime.now(NEW_YORK)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=NEW_YORK)
+    stamp = pd.Timestamp(now).tz_convert("UTC")
+    cal = xcals.get_calendar("XNYS")
+    local_day = now.astimezone(NEW_YORK).date()
+    sessions = cal.sessions_in_range(pd.Timestamp(local_day-dt.timedelta(days=14)),pd.Timestamp(local_day))
+    for session in reversed(sessions):
+        if cal.session_close(session)<=stamp:
+            return session.date()
+    raise RuntimeError("完了した米国市場の取引日を判定できません")
 
 
 def fetch_after_hours(tickers: list[str], regular_close: dict[str, float], base: dt.date) -> dict[str, dict]:
-    """当日の 16:00–20:00 ET の最終取引値を、当日の日足終値と比較する。"""
+    """当日の引け後〜20:00 ET の最終取引値を日足終値と比較（短縮取引も考慮）。"""
     result: dict[str, dict] = {}
+    after_start = session_close_local(base).time()
     for start in range(0, len(tickers), 50):
         batch = tickers[start:start + 50]
         try:
@@ -111,7 +121,7 @@ def fetch_after_hours(tickers: list[str], regular_close: dict[str, float], base:
                 if frame.empty or frame.index.tz is None:
                     continue
                 local = frame.tz_convert(NEW_YORK)
-                mask = [(t.date() == base and dt.time(16) <= t.time() < dt.time(20)) for t in local.index]
+                mask = [(t.date() == base and after_start <= t.time() < dt.time(20)) for t in local.index]
                 after = local.loc[mask].dropna(subset=["Close"])
                 close = regular_close.get(ticker)
                 if after.empty or not close or close <= 0:

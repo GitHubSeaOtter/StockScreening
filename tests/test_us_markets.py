@@ -47,3 +47,23 @@ class USMarketsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class USCalendarTest(unittest.TestCase):
+    def test_thanksgiving_is_not_a_session(self):
+        now=dt.datetime(2026,11,27,12,53,tzinfo=us_markets.NEW_YORK)
+        self.assertEqual(us_markets.us_base_date(now),dt.date(2026,11,25))
+
+    def test_after_early_close_uses_same_day(self):
+        now=dt.datetime(2026,11,27,13,1,tzinfo=us_markets.NEW_YORK)
+        self.assertEqual(us_markets.us_base_date(now),dt.date(2026,11,27))
+        self.assertEqual(us_markets.session_close_local(dt.date(2026,11,27)).hour,13)
+
+    def test_holiday_and_weekend(self):
+        self.assertEqual(us_markets.us_base_date(dt.datetime(2026,11,26,20,tzinfo=us_markets.NEW_YORK)),dt.date(2026,11,25))
+        self.assertEqual(us_markets.us_base_date(dt.datetime(2026,11,28,10,tzinfo=us_markets.NEW_YORK)),dt.date(2026,11,27))
+
+    def test_early_after_hours_prices_are_included(self):
+        frame=pd.DataFrame({"Close":[100,102]},index=pd.to_datetime(["2026-11-27 12:55","2026-11-27 13:05"]).tz_localize(us_markets.NEW_YORK))
+        with patch.object(us_markets.yf,"download",return_value=frame):
+            quotes=us_markets.fetch_after_hours(["AAPL"],{"AAPL":100},dt.date(2026,11,27))
+        self.assertEqual(quotes["AAPL"]["after"],102)

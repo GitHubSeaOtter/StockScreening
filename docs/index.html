@@ -34,6 +34,7 @@
     display: inline-flex; align-items: center; gap: 6px;
     margin-right: 14px; font-size: 0.95rem; padding: 4px 0;
   }
+  input[type=search] { font-size:16px; padding:10px; border:1px solid var(--border); border-radius:8px; background:var(--bg); color:var(--text); }
   input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
   .cond {
     border: 1px solid var(--border); border-radius: 10px;
@@ -125,7 +126,7 @@
   .nl-submit { min-height:56px; padding:16px; margin-top:8px; line-height:1.4; }
   #nlExamples code { display:block; white-space:pre-wrap; overflow-wrap:anywhere; font-size:.8rem; margin:6px 0; }
   #nlSection[hidden] { display:none; }
-  #sectorChoice, #industryChoice { max-width:100%; min-width:0; }
+  #sectorChoice, #industryChoice, #nisaScope { max-width:100%; min-width:0; }
   .chart-readout-stats { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
   .analysis-message { white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; border:1px solid var(--border); border-radius:10px; margin:10px 0; font-size:.9rem; line-height:1.7; }
   .analysis-message.user { background:var(--accent-soft); }
@@ -137,7 +138,18 @@
 <div class="sub" id="meta">データ読み込み中...</div>
 
 <div class="card">
+  <h2>銘柄検索</h2>
+  <form class="row" onsubmit="event.preventDefault();searchStocks()">
+    <input type="search" id="stockQuery" aria-label="銘柄名またはコード" placeholder="例: トヨタ、7203、AAPL" style="flex:1;min-width:0">
+    <button type="submit">検索</button>
+  </form>
+  <p class="hint">名前の部分一致・コードに対応。全角/半角・英字の大文字/小文字を区別しません。検索は条件式を使わず、全収録銘柄から探します。</p>
+</div>
+<div class="card">
   <h2>対象</h2>
+  <div class="row"><label for="nisaScope">NISA</label><select id="nisaScope" onchange="onNisaChange()"><option value="all">指定なし</option><option value="growth">成長投資枠の対象候補</option><option value="tsumitate">つみたて投資枠の対象ETF</option></select><button class="small" onclick="searchStocks(true)">対象一覧</button></div>
+  <p class="hint">NISA指定は検索・条件式の両方に適用します。非上場投資信託は収録していません。取扱い・積立方法は証券会社でご確認ください。</p>
+  <details><summary>NISAの取得元・確認状況</summary><div id="nisaSources" class="hint"></div></details>
   <label class="chk"><input type="checkbox" id="marketJpx" checked> 東証</label>
   <label class="chk"><input type="checkbox" id="marketDow"> NYダウ</label>
   <label class="chk"><input type="checkbox" id="marketNasdaq"> NASDAQ-100</label>
@@ -182,6 +194,7 @@
 <div class="card">
   <button class="primary" id="runBtn" onclick="runScreen()">スクリーニング実行</button>
   <div class="err" id="runErr"></div>
+  <div class="hint" id="resultMode"></div>
 </div>
 
 <div class="card" id="resultCard" hidden>
@@ -244,7 +257,8 @@
   </div>
 </div>
 
-<script src="screen-script.js?v=20261102-periods"></script>
+<script src="stock-filters.js?v=20261128"></script>
+<script src="screen-script.js?v=20261128"></script>
 <script src="stock-ai.js"></script>
 <script src="chart-interaction.js"></script>
 <script src="nl-validation.js?v=20261102-periods"></script>
@@ -253,6 +267,7 @@
 const CATS = { stock: '株', trust: '信託', etf: 'ETF', commodity: '商品' };
 let DATA = null;
 let RESULTS = [];
+let RESULT_MODE='screening';
 let sortKey = 'r3', sortDesc = true;
 
 const PRESETS = [
@@ -323,6 +338,36 @@ function effectiveStock(s) {
   return adjusted;
 }
 
+function currentNisaScope(){return document.getElementById('nisaScope').value||'all';}
+function onNisaChange(){
+  if(currentNisaScope()==='tsumitate'){
+    document.getElementById('catEtf').checked=true;document.getElementById('marketJpx').checked=true;
+  }
+  if(RESULT_MODE==='search')searchStocks(true);else runScreen();
+}
+function searchStocks(allowEmpty=false){
+  const err=document.getElementById('runErr');err.textContent='';
+  if(!DATA){err.textContent='データが読み込まれていません';return false;}
+  const query=document.getElementById('stockQuery').value.trim();
+  if(!query&&!allowEmpty){err.textContent='銘柄名またはコードを入力してください';return false;}
+  RESULTS=DATA.stocks.filter(s=>StockFilters.matches(s,query)&&StockFilters.inNisa(s,currentNisaScope()));
+  RESULT_MODE='search';document.getElementById('resultMode').textContent='検索: 全収録銘柄（条件式・市場・種類の指定を使わず検索）';
+  renderResults();return true;
+}
+function nisaText(value){return value===true?'対象候補':value===false?'対象外':'未確認';}
+function renderNisaSources(){
+  const el=document.getElementById('nisaSources');el.replaceChildren();
+  const labels={growth_jpx:'JPX:対象ファンド',growth_imaj:'資産運用業協会:対象ファンド',exclusions:'JPX:監理・整理銘柄',tsumitate:'金融庁:つみたて対象商品'};
+  for(const source of DATA?.nisa_status?.sources||[]){
+    const row=document.createElement('p'),link=document.createElement('a');
+    link.textContent=labels[source.key]||source.key;
+    try{const url=new URL(source.url);if(url.protocol==='https:'&&['www.jpx.co.jp','www.imaj.or.jp','www.fsa.go.jp'].includes(url.hostname))link.href=url.href;}catch(_){}
+    link.target='_blank';link.rel='noopener noreferrer';row.appendChild(link);
+    const note=document.createElement('span');note.textContent=' '+({fresh:'取得済み',cached:'保存データを使用',unavailable:'未確認'}[source.status]||source.status)+' '+(source.checked_at||'');row.appendChild(note);el.appendChild(row);
+  }
+  if(!el.children.length)el.textContent='NISA情報は未取得です。';
+}
+
 function runScreen() {
   const errEl = document.getElementById('runErr');
   errEl.textContent = '';
@@ -330,6 +375,7 @@ function runScreen() {
   const expression=document.getElementById('conditionExpr').value.trim();
   try { ScreenScript.compile(expression); }
   catch(e) {errEl.textContent=e.message;return false;}
+  const scope=currentNisaScope(),query=document.getElementById('stockQuery').value;
   const cats = selectedCats();
   const markets = selectedMarkets();
   if (markets.length === 0 || (markets.includes('jpx') && cats.length === 0 && markets.length === 1)) {
@@ -339,8 +385,9 @@ function runScreen() {
   RESULTS = DATA.stocks.filter(
     (s) => (s.markets || ['jpx']).some(m => markets.includes(m)) &&
       (!(s.markets || ['jpx']).includes('jpx') || cats.includes(s.cat)) &&
-      ScreenScript.evaluate(effectiveStock(s), expression)
+      StockFilters.matches(s,query) && StockFilters.inNisa(s,scope) && ScreenScript.evaluate(effectiveStock(s), expression)
   );
+  RESULT_MODE='screening';document.getElementById('resultMode').textContent='スクリーニング: 対象・検索語・NISA指定・条件式を組み合わせて判定';
   renderResults();
   return true;
 }
@@ -418,6 +465,9 @@ function openDetail(code) {
   document.getElementById('dTitle').textContent = curStock.name;
   document.getElementById('dCode').textContent = `${curStock.code}・${(curStock.markets||[]).filter(m=>m!=='jpx').map(m=>m==='dow'?'NYダウ':'NASDAQ-100').join('/') || CATS[curStock.cat] || curStock.cat} (タップでコピー)`;
   document.getElementById('dStats').innerHTML = [
+    ['NISA 成長投資枠', nisaText(curStock.nisa_growth)],
+    ['NISA つみたて投資枠', nisaText(curStock.nisa_tsumitate)],
+    ['NISA 判定根拠', escapeHTML(curStock.nisa_basis||'-')],
     ['セクター', escapeHTML(sectorLabel(curStock.sector))],
     ['業種', escapeHTML(curStock.industry || '-')],
     ['半導体関連', curStock.semiconductor_related==null?'-':curStock.semiconductor_related?'該当 ('+({industry:'業種',business_summary:'事業説明',company_name:'企業名'}[curStock.classification_source]||'分類情報')+')':'該当せず'],
@@ -518,7 +568,7 @@ function analysisContext(stock){
     technical[name+'_'+n]=ScreenScript.indicator(effective,name,n);
   return {
     code:stock.code,name:stock.name,markets:stock.markets,currency:stock.currency,
-    sector:stock.sector,industry:stock.industry,semiconductor_related:stock.semiconductor_related,classification_source:stock.classification_source,
+    nisa_growth:stock.nisa_growth,nisa_tsumitate:stock.nisa_tsumitate,nisa_basis:stock.nisa_basis,sector:stock.sector,industry:stock.industry,semiconductor_related:stock.semiconductor_related,classification_source:stock.classification_source,
     price_date:stock.markets?.includes('jpx')?DATA?.base_date:DATA?.us_base_date,
     generated_at:DATA?.generated_at,regular_close:stock.close,after:stock.after,after_at:stock.after_at,
     comparison_mode:document.getElementById('useAfter').checked?'after_if_available':'regular_close',
@@ -626,6 +676,7 @@ monthly_min_gainは各月騰落率%の最小、monthly_max_gainは最大。毎�
 期間全体の上昇（「半年の合計」）と、毎月連続上昇と、上昇期間数が多いことを区別する。複数条件は括弧と&&/||で結合する。
 配当利回り3%=3。株価の単位は東証が円、米国が米ドル。半導体関連は semiconductor == 1。
 市場は明示されたものをmarketsに入れ、省略時は空配列。時間外指定がある場合price_mode=after、それ以外close。
+NISA成長投資枠は nisa_growth == 1、つみたて/積立投資枠は nisa_tsumitate == 1。つみたて枠の非上場投資信託は収録していない。銘柄名の部分一致は name_has("トヨタ")、コード一致は code == "7203"。
 市場のみ・全銘柄指定でも expression="close > 0" を返す。期間が上限を超える、必要な指標がない等の場合は unhandled に理由を入れ、期間を勝手に短縮しない。表現できた場合は空配列。
 以下は動作確認済みの文章と式です。数値や結合条件を文章に合わせて変えられます。
 ${JSON.stringify(NLExamples)}
@@ -657,6 +708,9 @@ async function parseNL(){
       }
     }
     setExpression(parsed.expression);
+    const fields=ScreenScript.inspect(parsed.expression).fields;
+    if(fields.includes('nisa_growth')||fields.includes('nisa_tsumitate'))document.getElementById('nisaScope').value='all';
+    if(fields.includes('nisa_tsumitate')){document.getElementById('catEtf').checked=true;document.getElementById('marketJpx').checked=true;}
     if(parsed.markets.length)for(const [id,market] of [['marketJpx','jpx'],['marketDow','dow'],['marketNasdaq','nasdaq100']])
       document.getElementById(id).checked=parsed.markets.includes(market);
     document.getElementById('useAfter').checked=parsed.price_mode==='after';
@@ -693,10 +747,12 @@ function saveKey() {
     if (!res.ok) throw new Error(res.status);
     DATA = await res.json();
     renderClassificationOptions();
+    renderNisaSources();
     const c = DATA.counts || {};
     const parts = Object.keys(CATS).filter(k => c[k]).map(k => `${CATS[k]} ${c[k]}`);
     metaEl.innerHTML = `基準日: 東証 <b>${escapeHTML(DATA.base_date)}</b> / 米国 <b>${escapeHTML(DATA.us_base_date || '-')}</b><br>${DATA.total} 銘柄 (${parts.join(' ・ ')})・NYダウ ${DATA.market_counts?.dow || 0}・NASDAQ-100 ${DATA.market_counts?.nasdaq100 || 0}<br>更新: ${escapeHTML(DATA.generated_at || '-')}`;
     metaEl.innerHTML += `<br>分類取得: セクター ${DATA.classification_counts?.sector||0} / 業種 ${DATA.classification_counts?.industry||0} / 半導体関連 ${DATA.classification_counts?.semiconductor||0} 銘柄`;
+    metaEl.innerHTML += `<br>NISA対象候補: 成長 ${DATA.nisa_counts?.nisa_growth||0} / つみたてETF ${DATA.nisa_counts?.nisa_tsumitate||0}`;
     metaEl.innerHTML += `<br>配当利回り取得: ${DATA.financial_counts?.dividend_yield || 0} / 権利日取得: ${DATA.financial_counts?.entitlement_date || 0} 銘柄`;
   } catch (e) {
     metaEl.className = 'err';

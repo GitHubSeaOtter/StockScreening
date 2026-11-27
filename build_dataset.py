@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from app import data_fetcher, features, market_calendar, us_markets, fundamentals
+from app import data_fetcher, features, market_calendar, us_markets, fundamentals, nisa
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -68,6 +68,7 @@ def main() -> None:
     financial = fundamentals.fetch_fundamentals(tickers)
     if not financial:
         raise RuntimeError("配当データを取得できませんでした。公開を停止します")
+    nisa_registry, nisa_status = nisa.load_registry()
     CHARTS_DIR.mkdir(parents=True, exist_ok=True)
 
     meta_by_ticker = meta.set_index("ticker")
@@ -89,6 +90,8 @@ def main() -> None:
             feat["jpx_industry"] = jpx_industry
             if not feat.get("industry"):
                 feat["industry"] = jpx_industry
+        feat.update(nisa.classify(row, nisa_registry))
+        feat["ticker"] = ticker
         feat["code"] = row["code"]
         feat["name"] = row["name"]
         feat["cat"] = row["category"]
@@ -123,6 +126,8 @@ def main() -> None:
         "us_base_date": us_base.isoformat(),
         "market_counts": market_counts,
         "classification_counts": classification_counts,
+        "nisa_status": nisa_status,
+        "nisa_counts": {field: sum(s.get(field) is True for s in stocks) for field in ("nisa_growth","nisa_tsumitate")},
         "financial_counts": {k: sum(s.get(k) is not None for s in stocks) for k in ("dividend_yield", "entitlement_date")},
         "generated_at": dt.datetime.now(market_calendar.JST).isoformat(timespec="seconds"),
         "counts": counts,
@@ -135,6 +140,8 @@ def main() -> None:
         json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",
     )
+    (DATA_DIR / "status.json").write_text(json.dumps({k:v for k,v in payload.items() if k!="stocks"},ensure_ascii=False),encoding="utf-8")
+    logger.info("NISA対象候補: %s",payload["nisa_counts"])
     logger.info("出力完了: %s (%d 銘柄, %s)", OUT_PATH, len(stocks), counts)
 
 

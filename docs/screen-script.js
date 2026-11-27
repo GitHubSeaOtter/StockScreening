@@ -3,15 +3,16 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.ScreenScript = factory();
 })(typeof self !== 'undefined' ? self : this, function() {
-  const fields = ['close','r1','r3','rw','dividend_yield','rights_days','rights_date','pe','pbr','volume','volume_ratio','sector','industry','jpx_industry','semiconductor','banking'];
+  const fields = ['close','r1','r3','rw','dividend_yield','rights_days','rights_date','pe','pbr','volume','volume_ratio','sector','industry','jpx_industry','semiconductor','banking','nisa_growth','nisa_tsumitate','name','code'];
   const specs={};
   for(const name of ['sma','high','low','change','rsi','avg_volume','volatility']) specs[name]={type:'number',max:252,arity:1};
   for(const [unit,max] of [['daily',252],['weekly',52],['monthly',12]])
     for(const name of ['up','down','up_count','down_count','min_gain','max_gain','gain_count','loss_count'])
       specs[unit+'_'+name]={type:['up','down'].includes(name)?'boolean':'number',max,arity:['gain_count','loss_count'].includes(name)?2:1};
+  specs.name_has={type:'boolean',string:true,arity:1};
   specs.industry_has={type:'boolean',string:true,arity:1};
   const functions=Object.keys(specs);
-  const help = '式: &&, ||, !, >, >=, <, <=, ==, !=, +, -, *, /, 括弧。変数 close,r1,r3,rw,dividend_yield(%),rights_days(権利付き最終日までの暦日),rights_date(YYYY-MM-DD),pe,pbr,volume,volume_ratio。当日から過去へ最大260営業日の調整済終値を使用。関数 sma(n),high(n),low(n) は終値の平均/最大/最小、change(n) はn営業日前からの騰落率%、avg_volume(n) は平均出来高、rsi(n) は単純平均方式RSI、volatility(n) は年率ボラティリティ%、daily/weekly/monthly の各接頭辞について _up(n)/_down(n) は全期間連続上昇/下落（真偽値）、_up_count(n)/_down_count(n) は上昇/下落期間数、_min_gain(n)/_max_gain(n) は各期間騰落率%の最小/最大、_gain_count(n,pct)/_loss_count(n,pct) は騰落率がpct%以上/以下だった期間数。日1..252、週1..52、月1..12。月は基準日から暦の1ヶ月ずつ遡る終値比較。横ばいは上昇にも下落にも数えない。連続判定の真偽値を数値と比較しない。期間の引数は範囲内の定数にする。sector(セクター),industry(業種),jpx_industry(東証33業種)は文字列で比較。例: sector == "Technology"。semiconductor は半導体関連なら1、対象外なら0、情報不足なら欠損。banking は日米の銀行・銀行持株会社の業種（industryまたはjpx_industry）なら1、その他0、分類不明は欠損。銀行関連は banking == 1。industry_has("Insurance") は業種（YahooとJPX双方）に文字列を含むかを判定する。文字列は二重引用符で囲む。日付は "YYYY-MM-DD" で比較。未取得の値を必要とする比較は不成立。';
+  const help = '式: &&, ||, !, >, >=, <, <=, ==, !=, +, -, *, /, 括弧。変数 close,r1,r3,rw,dividend_yield(%),rights_days(権利付き最終日までの暦日),rights_date(YYYY-MM-DD),pe,pbr,volume,volume_ratio。当日から過去へ最大260営業日の調整済終値を使用。関数 sma(n),high(n),low(n) は終値の平均/最大/最小、change(n) はn営業日前からの騰落率%、avg_volume(n) は平均出来高、rsi(n) は単純平均方式RSI、volatility(n) は年率ボラティリティ%、daily/weekly/monthly の各接頭辞について _up(n)/_down(n) は全期間連続上昇/下落（真偽値）、_up_count(n)/_down_count(n) は上昇/下落期間数、_min_gain(n)/_max_gain(n) は各期間騰落率%の最小/最大、_gain_count(n,pct)/_loss_count(n,pct) は騰落率がpct%以上/以下だった期間数。日1..252、週1..52、月1..12。月は基準日から暦の1ヶ月ずつ遡る終値比較。横ばいは上昇にも下落にも数えない。連続判定の真偽値を数値と比較しない。期間の引数は範囲内の定数にする。sector(セクター),industry(業種),jpx_industry(東証33業種)は文字列で比較。例: sector == "Technology"。semiconductor は半導体関連なら1、対象外なら0、情報不足なら欠損。banking は日米の銀行・銀行持株会社の業種（industryまたはjpx_industry）なら1、その他0、分類不明は欠損。銀行関連は banking == 1。industry_has("Insurance") は業種（YahooとJPX双方）に文字列を含むかを判定する。nisa_growth / nisa_tsumitate は公表リスト等によるNISA成長枠/つみたて枠の対象候補なら1、対象外0、不明は欠損。証券会社の取扱いは別途確認。name_has("トヨタ") は銘柄名の部分一致。code == "7203" はコード一致。文字列は二重引用符で囲む。日付は "YYYY-MM-DD" で比較。未取得の値を必要とする比較は不成立。';
   const cache = new Map();
   function compile(source) {
     if (typeof source !== 'string' || source.length > 2000) throw Error('式は2000文字以内で指定してください');
@@ -80,7 +81,7 @@
   }
   function infer(node){
     if(node.op==='literal')return typeof node.value;
-    if(node.op==='field')return ['sector','industry','jpx_industry','rights_date'].includes(node.name)?'string':'number';
+    if(node.op==='field')return ['sector','industry','jpx_industry','rights_date','name','code'].includes(node.name)?'string':'number';
     if(node.op==='call'){
       const spec=specs[node.name];
       if(node.args.length!==spec.arity)throw Error(node.name+' の引数は'+spec.arity+'個です');
@@ -126,6 +127,7 @@
   }
 
   function indicator(f, name, n, threshold) {
+    if(name==='name_has')return typeof f.name==='string'?f.name.normalize('NFKC').toLocaleLowerCase().includes(String(n).normalize('NFKC').toLocaleLowerCase()):null;
     if(name==='industry_has'){
       const industries=[f.industry,f.jpx_industry].filter(v=>typeof v==='string'&&v);
       return industries.length?industries.some(v=>v.toLocaleLowerCase().includes(String(n).toLocaleLowerCase())):null;
@@ -179,7 +181,8 @@
   function run(ast, f) {
     if(ast.op === 'literal') return ast.value;
     if(ast.op === 'field') {
-      if(['sector','industry','jpx_industry'].includes(ast.name)) return typeof f[ast.name]==='string' && f[ast.name] ? f[ast.name] : null;
+      if(['sector','industry','jpx_industry','name','code'].includes(ast.name)) return typeof f[ast.name]==='string' && f[ast.name] ? f[ast.name] : null;
+      if(['nisa_growth','nisa_tsumitate'].includes(ast.name))return f[ast.name]==null?null:(f[ast.name]?1:0);
       if(ast.name==='banking'){
         const industries=[f.industry,f.jpx_industry].filter(v=>typeof v==='string'&&v);
         return industries.length?(industries.some(v=>/\bbank(?:s|ing)?\b|銀行/i.test(v))?1:0):null;

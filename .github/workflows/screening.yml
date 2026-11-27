@@ -46,12 +46,19 @@ jobs:
           node tests/chart.mjs
           node tests/analysis.mjs
           node tests/stock_ai.mjs
+          node tests/search-nisa.mjs
 
       - uses: actions/cache@v4
         with:
           path: cache/fundamentals.json
           key: ${{ runner.os }}-fundamentals-v1-${{ github.run_id }}
           restore-keys: ${{ runner.os }}-fundamentals-v1-
+
+      - uses: actions/cache@v4
+        with:
+          path: cache/nisa.json
+          key: ${{ runner.os }}-nisa-v1-${{ github.run_id }}
+          restore-keys: ${{ runner.os }}-nisa-v1-
 
       - name: スクリーニングデータ + チャートを生成
         env:

@@ -3,6 +3,26 @@
 東証上場銘柄と NYダウ・NASDAQ-100 構成銘柄を絞り込む GitHub Pages アプリです。
 GitHub Actions が価格・配当データを生成し、main の更新時と定期実行時に公開します。
 
+## 銘柄検索とNISA
+
+検索欄は銘柄名の部分一致、銘柄コード、ティッカーに対応します。全角・半角、英字の大小、ひらがな・カタカナを揃えて検索します。
+「検索」は全収録銘柄から検索し、条件式・市場・種類の指定は使いません。「スクリーニング」は検索語と既存の指定・条件式を組み合わせます。
+
+NISAの選択欄で成長投資枠・つみたて投資枠を指定できます。「対象一覧」は条件式を使わず対象候補を表示します。
+成長枠は上場株式の制度上の対象候補と、JPX・投資信託協会の対象ETF・REITリストを使用し、東証の監理・整理銘柄を除外します。
+つみたて枠は金融庁の対象商品リストと銘柄名を照合した収録ETFのみです。非上場投資信託は収録していません。
+海外株式を含め、証券会社ごとの取扱い・積立方法は証券会社で確認してください。判定根拠は銘柄詳細、取得元・確認時刻は画面の折り畳み欄に表示します。
+対象リストを取得できなければ３日以内のキャッシュを使用し、期限切れ・不明の銘柄は対象に含めません。
+
+```
+nisa_growth == 1 && dividend_yield >= 3
+nisa_tsumitate == 1
+name_has("トヨタ") || code == "7203"
+```
+
+取得元: [JPX](https://www.jpx.co.jp/equities/products/etfs/issues/01.html)、[投資信託協会](https://www.imaj.or.jp/find/nisa_growth_productslist/)、[金融庁](https://www.fsa.go.jp/policy/nisa2/products/)、[監理・整理銘柄](https://www.jpx.co.jp/listing/market-alerts/supervision/index.html)。
+毎回リストを再取得し、ファンドの取扱開始日も確認します。
+
 ## 条件式によるスクリーニング
 
 条件入力は一つの条件式に統一しています。９つのプリセットを選ぶか、式を直接編集して実行します。
@@ -62,6 +82,8 @@ Yahoo Finance の年間配当額と同時点の通常株価から配当利回り
 Settings → Pages の Source を GitHub Actions に設定し、github-pages 環境から main のデプロイを許可します。
 main 更新時、平日17:00 JST、および米国時間外取引終了後にデータ生成・公開します。
 Actions → 定期スクリーニング → Run workflow でも手動実行できます。
+米国の基準日は市場カレンダーの実際の引け時刻から選びます。感謝祭などの休場日は直前の取引日を使い、短縮取引日には13時以降を時間外価格として比較します。
+データの取得率が低い場合は公開を止め、以前の正常な公開データを維持します。docs/data/status.json に銘柄数・基準日・NISA取得元の確認状況を出力します。
 
 ```bash
 pip install -r requirements.txt
@@ -83,6 +105,7 @@ node tests/nl-periods.mjs
 node tests/chart.mjs
 node tests/analysis.mjs
 node tests/stock_ai.mjs
+node tests/search-nisa.mjs
 ```
 
 画面テストでは API 応答を模擬し、式の生成・表示・実行、分析と会話の継続、キー設定、銘柄切替時の中断を確認します。
